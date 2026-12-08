@@ -4,9 +4,13 @@ import readline from "readline/promises";
 import { ToolNode } from "@langchain/langgraph/prebuilt";
 import { TavilySearch } from "@langchain/tavily";
 import { AIMessage } from "@langchain/core/messages";
+import { MemorySaver, InMemoryStore } from "@langchain/langgraph";
 
 const apiKey = process.env.GROQ_API_KEY;
 if (!apiKey) throw new Error("GROQ_API_KEY is not set");
+
+// adding memory to our agent
+const checkpointer = new MemorySaver();
 
 // tools for our LLM
 const webSearchTool = new TavilySearch({
@@ -58,13 +62,15 @@ const workflow = new StateGraph(MessagesAnnotation)
   .addConditionalEdges("agent", shouldContinue); // conditional edge to decide whether to call a tool or end the workflow
 
 // Compile the graph into a Langchain runnable
-const runWorkflow = workflow.compile();
+const runWorkflow = workflow.compile({ checkpointer });
 
 async function main() {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
   });
+
+  const threadId = "conversation-1";
 
   while (true) {
     const userInput = await rl.question("You: ");
@@ -73,9 +79,12 @@ async function main() {
     }
 
     // we are invoking the compiled workflow with the user input
-    const finalState = await runWorkflow.invoke({
-      messages: [{ role: "user", content: userInput }],
-    });
+    const finalState = await runWorkflow.invoke(
+      {
+        messages: [{ role: "user", content: userInput }],
+      },
+      { configurable: { thread_id: threadId } },
+    );
     console.log("Agent:", finalState.messages.at(-1)?.content);
   }
 
